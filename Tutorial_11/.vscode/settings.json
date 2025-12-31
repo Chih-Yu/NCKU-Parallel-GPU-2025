@@ -1,0 +1,11 @@
+{
+    "files.associations": {
+        "algorithm": "cpp",
+        "random": "cpp",
+        "locale": "cpp",
+        "__locale": "cpp",
+        "chrono": "cpp",
+        "functional": "cpp",
+        "cmath": "cpp"
+    }
+}

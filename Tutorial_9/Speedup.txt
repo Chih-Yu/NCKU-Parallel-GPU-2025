@@ -1,0 +1,21 @@
+Normal Compile
+Solver      Number of Cells     Timestep        No. Steps       Time to Run
+CPU         100 X 100           0.02 seconds    400,000         107.094 seconds
+CPU         200 X 200           0.01 seconds    800,000         854.428 seconds
+GPU         100 X 100           0.02 seconds    400,000         4.004   seconds
+GPU         200 X 200           0.01 seconds    800,000         18.3    seconds
+
+Speedup
+100 X 100 Cells: 26.746
+200 X 200 Cells: 46.69
+
+Compiler Optimization -03
+Solver      Number of Cells     Timestep        No. Steps       Time to Run
+CPU         100 X 100           0.02 seconds    400,000         33.566  seconds
+CPU         200 X 200           0.01 seconds    800,000         267.477 seconds
+GPU         100 X 100           0.02 seconds    400,000         4.023   seconds
+GPU         200 X 200           0.01 seconds    800,000         15.813    seconds
+
+Speedup
+100 X 100 Cells: 8.343
+200 X 200 Cells: 16.915

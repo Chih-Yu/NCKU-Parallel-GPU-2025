@@ -1,0 +1,243 @@
+__device__ float Compute_Velocity_GPU(float x, float y) {
+    float BL = 5.0f * x / sqrtf((float)Re);
+    if (y > BL) {
+        return U;
+    } else {
+        return U * sinf(0.5f * 3.14159f * y / BL);
+    }
+}
+
+
+__global__ void Compute_Temperature_GPU(float *d_Temp, float *d_Temp_new) {
+    int i = blockIdx.x * blockDim.x + threadIdx.x; // x-direction
+    int j = blockIdx.y * blockDim.y + threadIdx.y; // y-direction
+
+    if (i >= NX || j >= NY) return;
+
+    int index = j + i * NY;
+
+    float cx = (i + 0.5f) * DX;
+    float cy = (j + 0.5f) * DY;
+    float xvel = Compute_Velocity_GPU(cx, cy);
+
+    float TC = d_Temp[index];
+    float TL, TR, FL, FR;
+
+    // ---- X-direction ----
+    // Set TL
+    if (i == 0) {
+        TL = 0.0f;
+    } else {
+        TL = d_Temp[index - NY];
+    }
+    // Set TR
+    if (i == (NX - 1)) {
+        TR = TC;
+    } else {
+        TR = d_Temp[index + NY];
+    }
+
+    FL = xvel * TL - (1.0f / (Re * Pr)) * (TC - TL) / DX;
+    FR = xvel * TR - (1.0f / (Re * Pr)) * (TR - TC) / DX;
+
+    float temp_x = d_Temp[index] - (DT / DX) * (FR - FL);
+
+    // ---- Y-direction (diffusion only) ----
+    if (j == 0) {
+        TL = 1.0f;
+    } else {
+        TL = d_Temp[index - 1];
+    }
+
+    if (j == (NY - 1)) {
+        TR = 0.0f;
+    } else {
+        TR = d_Temp[index + 1];
+    }
+
+    FL = - (1.0f / (Re * Pr)) * (TC - TL) / DY;
+    FR = - (1.0f / (Re * Pr)) * (TR - TC) / DY;
+
+    float temp_y = - (DT / DY) * (FR - FL);
+
+    d_Temp_new[index] = temp_x + temp_y;
+}
+
+
+
+__global__ void Compute_Temperature_GPU(float *d_Temp, float *d_Temp_new) {
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+
+    if (i >= N) return;
+
+    int ix = i / NY;
+    int iy = i % NY;
+    int index = iy + ix * NY;
+
+    float cx = (ix + 0.5f) * DX;
+    float cy = (iy + 0.5f) * DY;
+    float xvel = Compute_Velocity_GPU(cx, cy);
+
+    float TC = d_Temp[index];
+    float TL, TR, FL, FR;
+
+    // ---- X-direction advection + diffusion ----
+    if (ix == 0) {
+        TL = 0.0f;
+    } else {
+        TL = d_Temp[index - NY];
+    }
+
+    if (ix == (NX - 1)) {
+        TR = TC;
+    } else {
+        TR = d_Temp[index + NY];
+    }
+
+    FL = xvel * TL - (1.0f / (Re * Pr)) * (TC - TL) / DX;
+    FR = xvel * TR - (1.0f / (Re * Pr)) * (TR - TC) / DX;
+    float temp_x = d_Temp[index] - (DT / DX) * (FR - FL);
+
+    // ---- Y-direction diffusion ----
+    if (iy == 0) {
+        TL = 1.0f;
+    } else {
+        TL = d_Temp[index - 1];
+    }
+
+    if (iy == (NY - 1)) {
+        TR = 0.0f;
+    } else {
+        TR = d_Temp[index + 1];
+    }
+
+    FL = - (1.0f / (Re * Pr)) * (TC - TL) / DY;
+    FR = - (1.0f / (Re * Pr)) * (TR - TC) / DY;
+    float temp_y = - (DT / DY) * (FR - FL);
+
+    d_Temp_new[index] = temp_x + temp_y;
+}
+
+int threadsPerBlock = 256;
+int numBlocks = (N + threadsPerBlock - 1) / threadsPerBlock;
+
+for (int step = 0; step < NO_STEPS; step++) {
+    Compute_Temperature_GPU<<<numBlocks, threadsPerBlock>>>(d_Temp, d_Temp_new);
+    cudaDeviceSynchronize();
+
+    // Swap pointers
+    float *tmp = d_Temp;
+    d_Temp = d_Temp_new;
+    d_Temp_new = tmp;
+}
+
+
+✅ 1. 是否初始化邊界正確？
+從你的 GPU kernel 中可以看到：
+
+cpp
+複製
+編輯
+if (iy == 0) {
+    TL = 1.0;  // 下邊界為 1
+}
+這條件會把整個下邊界設為 1 沒錯；上邊界設為 0：
+
+cpp
+複製
+編輯
+if (iy == (NY - 1)) {
+    TR = 0.0;
+}
+這也符合設定。但由於你的流動方向是 沿 x 向右流（U = 1），那麼 應該是熱量沿著 x 被傳輸向右。
+
+👉 問題就可能在於 水平（x）方向的對流計算出了問題或變成了零流速。
+
+✅ 2. Compute_Velocity_GPU() 是否傳回零？
+cpp
+複製
+編輯
+__device__ float Compute_Velocity_GPU(float x, float y) {
+    float BL = 5.0f * x / sqrtf((float)Re);
+    if (y > BL) {
+        return U;
+    } else {
+        return U * sinf(0.5f * 3.14159f * y / BL);
+    }
+}
+檢查這段的關鍵點：BL = 5.0f * x / sqrt(Re)。
+
+當 
+𝑥
+x 很小時，BL 也很小，所以只有靠近底部的 y 小的區域才會有速度。
+
+當 
+𝑥
+x 大時，BL 很大，但如果 
+𝑦
+>
+𝐵
+𝐿
+y>BL，速度就是常數 U = 1。
+
+🔍 如果在某些 x 和 y 上速度變為 0，或太小，那麼熱量就「不會被傳遞」到後面點（x 值大處）。
+
+✅ 請檢查 xvel 的值是否正確。你可以加入 debugging 輸出來觀察：
+
+cpp
+複製
+編輯
+if (ix == 250 && iy == 1) {
+    printf("x=%.4f y=%.4f xvel=%.4f\n", cx, cy, xvel);
+}
+✅ 3. 是否有 Device_to_Device() 使用錯誤？
+cpp
+複製
+編輯
+cudaMemcpy(*d_b, *d_a, N, cudaMemcpyDeviceToDevice); // ❌ 應為 N * sizeof(float)
+這會導致只複製部分記憶體內容，其它變成 garbage 或 0。
+
+✅ 修正為：
+
+cpp
+複製
+編輯
+cudaMemcpy(*d_b, *d_a, N * sizeof(float), cudaMemcpyDeviceToDevice);
+這一點非常重要，否則每一步迴圈後的結果都會失真或變為零！
+
+✅ 4. 是否 CUDA kernel 計算錯誤？
+你在 kernel 中這一段：
+
+cpp
+複製
+編輯
+float temp_x = d_Temp[index] - (DT / DX) * (FR - FL);
+應該是：
+
+cpp
+複製
+編輯
+float temp_x = TC - (DT / DX) * (FR - FL);
+否則你會意外地把 d_Temp[index] 拿來計算，但上面你其實已經定義過 TC = d_Temp[index];，更安全和清楚。
+
+✅ 建議修正項目
+先修正 Device_to_Device()：
+
+cpp
+複製
+編輯
+cudaMemcpy(*d_b, *d_a, N * sizeof(float), cudaMemcpyDeviceToDevice);
+確認你是否 Init() 完才呼叫 Send_To_Device()。
+
+印出 xvel 觀察後段區域是否有速度（流動）。
+
+確認 temp_x, temp_y 的運算有使用 TC 而不是重複 d_Temp[index]。
+
+✅ 加分：你可以加個 debug 輸出來觀察：
+cpp
+複製
+編輯
+if (ix == 250 && iy == 0) {
+    printf("T=%.4f, TL=%.4f, TR=%.4f, xvel=%.4f\n", TC, TL, TR, xvel);
+}
+若你做完這些後仍然某些區域溫度為 0，我可以幫你在 GPU kernel 中逐步 debug 流量與傳熱是否有錯。你可以提供部分輸出或設定我來看。

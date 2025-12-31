@@ -1,0 +1,25 @@
+# README
+
+## Project Overview  
+This project includes two C programs and a Python script for Conjugate gradient(CG) method computations with parallel optimization (via OpenMP) and visualizing 2D heat transition results using contour plots.
+
+## Files  
+- **Makefile**: Build and execution rules.  
+- **tutorial_5a.c**: Generates matrix A (matrixA.txt) and matrix B (matrixB.txt) for the following calculation.
+- **tutorial_5b.c**: Solve Ax = B via CG method.  
+- **plot_CG.py**: Reads data from `result.txt` and generates a contour plot.  
+- **result.txt**: Output file generated after running the C programs.
+
+## Usage  
+- **Build and run the full project**:  
+  ```bash
+  make
+- **Run specific parts**:
+    ```bash
+    make 5a    # Compile and run tutorial_5a.c  
+    make 5b    # Compile and run tutorial_5b.c (requires tutorial_5a output) 
+    make run   # Run Python plot script  
+    
+- **Clean compiled files and output**:
+    ```bash
+    make clean
